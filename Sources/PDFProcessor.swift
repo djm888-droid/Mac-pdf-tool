@@ -697,8 +697,7 @@ enum PDFProcessor {
 
         context.saveGState()
         context.scaleBy(x: scale, y: scale)
-        let transform = page.transform(for: .cropBox)
-        context.concatenate(transform)
+        // PDFPage.draw(with:to:) 内部会自动处理 page.rotation 和 cropBox 偏移
         page.draw(with: .cropBox, to: context)
         context.restoreGState()
 

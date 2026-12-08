@@ -1,6 +1,6 @@
 # PDF 工坊（PDFToolbox）
 
-一个轻量级 macOS 原生桌面小程序，基于 **Swift / SwiftUI / PDFKit / CoreGraphics / ImageIO / CoreText** 原生开发，零第三方依赖，编译后体积不足 2 MB，可在 macOS 上直接双击运行。
+一个轻量级 macOS 原生桌面小程序，基于 **Swift / SwiftUI / PDFKit / CoreGraphics / ImageIO / CoreText / Vision / Accelerate** 原生开发，零第三方依赖，编译后体积不足 2 MB，可在 macOS 上直接双击运行。
 
 ## 核心功能
 
@@ -25,6 +25,18 @@
   - **文档**：`.docx`、`.doc`、`.rtf`、`.rtfd`、`.html`、`.htm`
 - 支持拖拽调整合并顺序、按文件名排序，以及图片排版模式切换（**按图片原尺寸保留 DPI** / **统一适配 A4 自动方向**）。
 
+### 3. 智能方向识别与特殊角度纠偏（Deskew）
+- **两阶段自动识别**：
+  - **大方向自动扶正（0° / 90° / 180° / 270°）**：电子文字 PDF 毫秒级矢量方向检测；扫描件/图片 PDF 通过 Apple 原生 Vision 四方向中英文 OCR 综合评分精准识别横放与倒立页面。
+  - **特殊角度精细纠偏（扫歪转水平）**：融合 **Vision 文本行几何拟合**（加权中位数抗印章/噪点，精度 ~0.1°）、**纸张边框检测**与 **`Accelerate` 水平投影轮廓分析**（支持纯表格/无文字扫描页）。
+- **灵活交互控制**：
+  - 支持 **自定义纠偏角度范围**（`±1°` ~ `±45°`，含 `±5° / ±15° / ±30° / ±45°` 快捷档位）。
+  - 实时旋转预览 + 可开关 **水平/垂直参考网格线**，支持 `0.1°` 精度滑块与步进微调。
+  - 支持 **一键将当前页角度应用到全部页** 及单页/全部页重置。
+- **无损优先导出**：
+  - 纯 90° / 180° / 270° 旋转页面直接修改 PDF 元数据，**100% 无损**、不增大体积。
+  - 含小数角度页面通过矢量级 `CGContext` CTM 变换重绘，提供「保持原页尺寸（白底填充）」和「微缩适配（完整保留四角）」两种边缘模式。
+
 ## 本地编译与运行
 
 仅需 macOS 与 Apple Command Line Tools（`xcode-select --install`），无需安装完整 Xcode 或任何第三方依赖。
@@ -45,7 +57,8 @@ open ./build/PDFToolbox.app
 swiftc -parse-as-library \
   -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers \
   -framework ImageIO -framework CoreGraphics -framework CoreText \
-  Sources/Models.swift Sources/PDFProcessor.swift Tests/run_tests.swift \
+  -framework Vision -framework Accelerate \
+  Sources/Models.swift Sources/PDFProcessor.swift Sources/PDFDeskewEngine.swift Tests/run_tests.swift \
   -o /tmp/pdf_toolbox_tests && /tmp/pdf_toolbox_tests && rm -f /tmp/pdf_toolbox_tests
 ```
 
@@ -56,14 +69,16 @@ swiftc -parse-as-library \
 ├── Sources/
 │   ├── PDFToolboxApp.swift   # 应用入口、主窗口与标准 macOS 菜单栏
 │   ├── ContentView.swift     # 主导航界面与外部拖放打开支持
-│   ├── Models.swift          # 数据模型、格式枚举与页码范围解析器
+│   ├── Models.swift          # 数据模型、格式枚举、纠偏配置与页码范围解析器
 │   ├── PDFProcessor.swift    # 核心 PDF 拆分 / 多格式合并 / 高清渲染引擎
+│   ├── PDFDeskewEngine.swift # 智能四方向识别 / 特殊角度纠偏 / 无损导出引擎
 │   ├── SplitView.swift       # 拆分 PDF 视图与 ViewModel
-│   └── MergeView.swift       # 多格式合并视图与 ViewModel
+│   ├── MergeView.swift       # 多格式合并视图与 ViewModel
+│   └── RotateView.swift      # 智能纠偏与旋转预览视图与 ViewModel
 ├── Resources/
 │   ├── Info.plist            # macOS App 元数据与支持文件类型声明
 │   └── make_icon.swift       # 原生应用图标 AppIcon.icns 生成脚本
 ├── Tests/
-│   └── run_tests.swift       # 核心拆分与多格式合并端到端测试
+│   └── run_tests.swift       # 核心拆分、多格式合并与纠偏闭环端到端测试
 └── build.sh                  # 一键编译打包脚本
 ```

@@ -93,6 +93,115 @@ func createMultiPageTIFF(at url: URL) throws {
     }
 }
 
+/// 生成包含 0°/90°/180°/270° 的电子文字 PDF，验证矢量文字方向识别
+func createRotatedVectorPDF(at url: URL) throws {
+    var mediaBox = CGRect(x: 0, y: 0, width: 500, height: 700)
+    let ctx = CGContext(url as CFURL, mediaBox: &mediaBox, nil)!
+    let rotations = [0, 90, 180, 270]
+    for (idx, rot) in rotations.enumerated() {
+        ctx.beginPDFPage(nil)
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(mediaBox)
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 18),
+            .foregroundColor: NSColor.black
+        ]
+        for line in 0..<6 {
+            let s = "Vector Page \(idx + 1) Line \(line + 1): Testing automatic orientation detection." as NSString
+            s.draw(at: NSPoint(x: 40, y: CGFloat(560 - line * 44)), withAttributes: attrs)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        ctx.endPDFPage()
+        _ = rot
+    }
+    ctx.closePDF()
+
+    if let doc = PDFDocument(url: url) {
+        for (idx, rot) in rotations.enumerated() {
+            doc.page(at: idx)?.rotation = rot
+        }
+        doc.write(to: url)
+    }
+}
+
+/// 生成模拟扫描歪斜 PDF（纯图片页面，无矢量文字层）
+func createScannedSkewPDF(at url: URL, specs: [(quarterCW: Int, skewCW: Double, tableOnly: Bool)]) throws {
+    let pageW: CGFloat = 595
+    let pageH: CGFloat = 842
+    let scale: CGFloat = 2.0
+    let pixW = Int(pageW * scale)
+    let pixH = Int(pageH * scale)
+
+    var mediaBox = CGRect(x: 0, y: 0, width: pageW, height: pageH)
+    let pdfCtx = CGContext(url as CFURL, mediaBox: &mediaBox, nil)!
+
+    for (idx, spec) in specs.enumerated() {
+        let imgCtx = CGContext(
+            data: nil,
+            width: pixW,
+            height: pixH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        imgCtx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        imgCtx.fill(CGRect(x: 0, y: 0, width: pixW, height: pixH))
+
+        imgCtx.saveGState()
+        imgCtx.translateBy(x: CGFloat(pixW) / 2.0, y: CGFloat(pixH) / 2.0)
+        let totalCW = Double(spec.quarterCW) + spec.skewCW
+        imgCtx.rotate(by: CGFloat(-totalCW * .pi / 180.0))
+        imgCtx.translateBy(x: -CGFloat(pixW) / 2.0, y: -CGFloat(pixH) / 2.0)
+
+        if spec.tableOnly {
+            imgCtx.setStrokeColor(CGColor(red: 0.1, green: 0.1, blue: 0.1, alpha: 1))
+            imgCtx.setLineWidth(4.0)
+            for row in 0..<18 {
+                let y = CGFloat(240 + row * 68)
+                imgCtx.move(to: CGPoint(x: 180, y: y))
+                imgCtx.addLine(to: CGPoint(x: CGFloat(pixW) - 180, y: y))
+            }
+            imgCtx.strokePath()
+        } else {
+            let nsCtx = NSGraphicsContext(cgContext: imgCtx, flipped: false)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = nsCtx
+            let titleFont = NSFont.boldSystemFont(ofSize: 42)
+            let bodyFont = NSFont.systemFont(ofSize: 30)
+            ("Scanned Deskew Verification Page \(idx + 1)" as NSString).draw(
+                at: NSPoint(x: 140, y: 1380),
+                withAttributes: [.font: titleFont, .foregroundColor: NSColor.black]
+            )
+            let lines = [
+                "这是一份用于验证自动方向识别与特殊角度旋转的扫描文档测试页。",
+                "系统应当自动识别倒立、横置以及扫描倾斜角度，并精确旋转回水平状态。",
+                "The quick brown fox jumps over the lazy dog near the horizontal baseline.",
+                "扫描件如果歪斜了若干度，旋转后文字基线应当完全对齐水平参考线。",
+                "Second paragraph for reliable line angle estimation and closed-loop verification.",
+                "通过文本行与投影轮廓双算法，可以精确计算出零点一度级别的倾斜角。"
+            ]
+            for (li, line) in lines.enumerated() {
+                (line as NSString).draw(
+                    at: NSPoint(x: 140, y: CGFloat(1260 - li * 98)),
+                    withAttributes: [.font: bodyFont, .foregroundColor: NSColor.black]
+                )
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        imgCtx.restoreGState()
+
+        let cgImg = imgCtx.makeImage()!
+        pdfCtx.beginPDFPage(nil)
+        pdfCtx.draw(cgImg, in: mediaBox)
+        pdfCtx.endPDFPage()
+    }
+    pdfCtx.closePDF()
+}
+
 func inspectImage(_ url: URL) -> (width: Int, height: Int, uti: String)? {
     guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
@@ -248,7 +357,67 @@ struct PDFToolboxTests {
             assertCheck(frame1Box.width > frame1Box.height && abs(frame1Box.width - 841.89) < 1, "横向图片适配 A4 自动采用横向 A4 (842x595pt)")
             assertCheck(frame2Box.height > frame2Box.width && abs(frame2Box.height - 841.89) < 1, "纵向图片适配 A4 自动采用竖向 A4 (595x842pt)")
 
-            print("\n🎉 所有拆分与多格式合并测试全部通过！")
+            // 6. 矢量电子 PDF 四方向识别（0°/90°/180°/270°）与无损导出测试
+            let vectorRotPDF = tempRoot.appendingPathComponent("vector_rotated.pdf")
+            try createRotatedVectorPDF(at: vectorRotPDF)
+            let vectorDetected = try PDFDeskewEngine.analyzeDocument(
+                at: vectorRotPDF,
+                options: DeskewOptions()
+            ) { _, _ in }
+            let expectedQuarters = [0, 270, 180, 90]
+            assertCheck(
+                vectorDetected.map(\.quarterTurns) == expectedQuarters,
+                "矢量电子 PDF 四方向识别精准（期望 \(expectedQuarters)，实测 \(vectorDetected.map(\.quarterTurns))）"
+            )
+            let vectorOut = tempRoot.appendingPathComponent("vector_fixed.pdf")
+            let vectorExport = try PDFDeskewEngine.exportRotatedPDF(
+                sourceURL: vectorRotPDF,
+                adjustments: vectorDetected,
+                edgeMode: .keepPageSize,
+                outputURL: vectorOut
+            ) { _, _ in }
+            assertCheck(vectorExport.losslessPageCount == 3 && vectorExport.fineAnglePageCount == 0, "纯 90° 倍数页面走 100% 无损元数据旋转（3 页无损）")
+            let vectorReCheck = try PDFDeskewEngine.analyzeDocument(at: vectorOut, options: DeskewOptions()) { _, _ in }
+            assertCheck(vectorReCheck.allSatisfy { $0.quarterTurns == 0 && !$0.hasFineAngle }, "闭环验证：无损扶正后的矢量 PDF 再次检测全为 0°")
+
+            // 7. 扫描图像型歪斜 PDF 检测、自定义角度范围与闭环纠偏导出验证
+            let scannedSkewPDF = tempRoot.appendingPathComponent("scanned_skew.pdf")
+            try createScannedSkewPDF(at: scannedSkewPDF, specs: [
+                (0, 3.5, false),   // 顺时针歪 3.5° -> 期望纠偏 -3.5°
+                (0, -6.2, false),  // 逆时针歪 6.2° -> 期望纠偏 +6.2°
+                (0, 4.5, true)     // 纯表格无文字歪 4.5° -> 期望纠偏 -4.5°
+            ])
+
+            var deskewOpts = DeskewOptions()
+            deskewOpts.maxSkewAngle = 15.0
+            let skewDetected = try PDFDeskewEngine.analyzeDocument(at: scannedSkewPDF, options: deskewOpts) { _, _ in }
+            assertCheck(abs(skewDetected[0].fineAngle - (-3.5)) <= 0.4, "扫描页 1 (+3.5° 歪斜) 识别纠偏角为 \(skewDetected[0].fineAngle)°")
+            assertCheck(abs(skewDetected[1].fineAngle - 6.2) <= 0.4, "扫描页 2 (-6.2° 歪斜) 识别纠偏角为 \(skewDetected[1].fineAngle)°")
+            assertCheck(abs(skewDetected[2].fineAngle - (-4.5)) <= 0.4, "纯表格页 3 (+4.5° 歪斜) 识别纠偏角为 \(skewDetected[2].fineAngle)°")
+
+            // 校验自定义角度范围限制（例如设为 ±5° 时，不超出 ±5°）
+            var limitedOpts = DeskewOptions()
+            limitedOpts.maxSkewAngle = 5.0
+            let limitedDetected = try PDFDeskewEngine.analyzeDocument(at: scannedSkewPDF, options: limitedOpts) { _, _ in }
+            assertCheck(limitedDetected.allSatisfy { abs($0.fineAngle) <= 5.0 }, "自定义角度范围 ±5° 严格生效")
+
+            // 导出纠偏后的 PDF 并闭环复检：纠偏后再次检测应当全部回归水平（|fineAngle| <= 0.4°）
+            let deskewedOut = tempRoot.appendingPathComponent("scanned_deskewed.pdf")
+            let deskewExport = try PDFDeskewEngine.exportRotatedPDF(
+                sourceURL: scannedSkewPDF,
+                adjustments: skewDetected,
+                edgeMode: .fitContent,
+                outputURL: deskewedOut
+            ) { _, _ in }
+            assertCheck(deskewExport.totalPageCount == 3 && deskewExport.fineAnglePageCount == 3, "扫描歪斜 PDF 精细角度导出成功（3 页）")
+
+            let postDeskewCheck = try PDFDeskewEngine.analyzeDocument(at: deskewedOut, options: deskewOpts) { _, _ in }
+            assertCheck(
+                postDeskewCheck.allSatisfy { abs($0.fineAngle) <= 0.4 },
+                "闭环验证：纠偏导出后的 3 页再次检测全部回归水平（残余角 \(postDeskewCheck.map(\.fineAngle))）"
+            )
+
+            print("\n🎉 所有拆分、多格式合并与智能方向纠偏测试全部通过！")
         } catch {
             fputs("❌ 测试异常：\(error)\n", stderr)
             exit(1)

@@ -129,6 +129,104 @@ struct MergeOptions: Sendable {
     var imagePageLayout: ImageMergePageLayout = .originalSize
 }
 
+// MARK: - 智能方向识别与旋转纠偏模型
+
+/// 任意小数角度旋转时的页面边缘处理模式
+enum RotationEdgeMode: String, CaseIterable, Identifiable, Sendable {
+    case keepPageSize = "保持原页尺寸（白底填充）"
+    case fitContent = "微缩适配（完整保留四角）"
+
+    var id: String { rawValue }
+}
+
+/// 方向与偏斜角检测来源
+enum PageAngleDetectionMethod: String, Sendable, Equatable {
+    case none = "未检测"
+    case pdfTextVector = "矢量文字方向"
+    case visionOCR = "Vision 文本行识别"
+    case documentContour = "纸张边框检测"
+    case projectionProfile = "投影轮廓分析"
+    case manual = "手动调整"
+}
+
+/// 单页旋转纠偏状态（所有角度均为视觉顺时针方向）
+struct PageRotationAdjustment: Identifiable, Equatable, Sendable {
+    let pageIndex: Int
+    /// 90° 倍数顺时针旋转（0 / 90 / 180 / 270）
+    var quarterTurns: Int = 0
+    /// 精细偏斜角顺时针微调（单位：度，如 -2.3° 表示逆时针转 2.3°）
+    var fineAngle: Double = 0.0
+    /// 置信度（0.0 ~ 1.0）
+    var confidence: Double = 1.0
+    var method: PageAngleDetectionMethod = .none
+    var note: String = ""
+
+    var id: Int { pageIndex }
+
+    var normalizedQuarterTurns: Int {
+        ((quarterTurns % 360) + 360) % 360
+    }
+
+    var totalClockwiseDegrees: Double {
+        Double(normalizedQuarterTurns) + fineAngle
+    }
+
+    var hasFineAngle: Bool {
+        abs(fineAngle) >= 0.05
+    }
+
+    var hasAdjustment: Bool {
+        normalizedQuarterTurns != 0 || hasFineAngle
+    }
+
+    var isLosslessQuarterOnly: Bool {
+        normalizedQuarterTurns != 0 && !hasFineAngle
+    }
+
+    var isLowConfidence: Bool {
+        method != .none && method != .manual && confidence < 0.5
+    }
+
+    var badgeText: String {
+        let q = normalizedQuarterTurns
+        let hasFine = hasFineAngle
+        if q == 0 && !hasFine {
+            return method == .none ? "未检测" : "正常"
+        }
+        let fineStr = String(format: "%+.1f°", fineAngle)
+        if q != 0 && hasFine {
+            return "+\(q)° / \(fineStr)"
+        } else if q != 0 {
+            return "+\(q)°"
+        } else {
+            return fineStr
+        }
+    }
+}
+
+/// 智能纠偏检测与导出选项
+struct DeskewOptions: Sendable {
+    /// 是否自动检测 0° / 90° / 180° / 270° 大方向
+    var detectQuarterTurns: Bool = true
+    /// 是否自动检测小角度扫歪偏斜
+    var detectFineSkew: Bool = true
+    /// 自定义最大检测/微调角度范围（正负对称，例如 15 表示 ±15°）
+    var maxSkewAngle: Double = 15.0
+    /// 防抖阈值：小于该角度视为已水平
+    var minSkewThreshold: Double = 0.3
+    /// 任意角度旋转时的页面边缘处理方式
+    var edgeMode: RotationEdgeMode = .keepPageSize
+}
+
+/// 纠偏导出结果
+struct RotateExportResult: Sendable {
+    let outputURL: URL
+    let totalPageCount: Int
+    let adjustedPageCount: Int
+    let losslessPageCount: Int
+    let fineAnglePageCount: Int
+}
+
 /// 合并支持的文件大类
 enum MergeFileKind: String, Sendable, Hashable {
     case pdf

@@ -14,13 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hostingView = NSHostingView(rootView: contentView)
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 840, height: 610),
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 650),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
-        window.title = "PDF 工坊 — 拆分与合并工具"
-        window.minSize = NSSize(width: 760, height: 560)
+        window.title = "PDF 工坊 — 拆分 · 合并 · 智能纠偏"
+        window.minSize = NSSize(width: 860, height: 580)
         window.contentView = hostingView
         window.center()
         window.makeKeyAndOrderFront(nil)
