@@ -37,6 +37,14 @@
   - 纯 90° / 180° / 270° 旋转页面直接修改 PDF 元数据，**100% 无损**、不增大体积。
   - 含小数角度页面通过矢量级 `CGContext` CTM 变换重绘，提供「保持原页尺寸（白底填充）」和「微缩适配（完整保留四角）」两种边缘模式。
 
+### 4. 办公文档格式转换（Word / PPT / 通用办公兼容格式）
+- 支持将 **PDF、Word、RTF、HTML、TXT、Markdown 及图片** 转换为以下通用办公格式：
+  - **Word 文档（`.docx`）**：标准 OOXML，兼容 Microsoft Word、WPS、Apple Pages、LibreOffice（支持「可编辑内容」与「原版样式保真」两种模式）。
+  - **PPT 演示文稿（`.pptx`）**：标准 OpenXML，兼容 PowerPoint、WPS 演示、Apple Keynote、LibreOffice（支持自适应比例 / 16:9 / 4:3，以及「原版高清演示」与「可编辑文本框」两种模式）。
+  - **ODT 开放文档（`.odt`）**：ISO OpenDocument Text 标准，兼容 LibreOffice、WPS、Word、Google Docs。
+  - **RTF 富文本（`.rtf`）**、**自包含 HTML（`.html`）**、**Markdown（`.md`）**、**纯文本（`.txt`）** 以及 **PDF（`.pdf`）**。
+- 支持 **扫描页自动 Apple Vision OCR 提取中英文文字**、自定义清晰度 DPI，以及指定页码范围局部转换。
+
 ## 本地编译与运行
 
 仅需 macOS 与 Apple Command Line Tools（`xcode-select --install`），无需安装完整 Xcode 或任何第三方依赖。
@@ -57,8 +65,9 @@ open ./build/PDFToolbox.app
 swiftc -parse-as-library \
   -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers \
   -framework ImageIO -framework CoreGraphics -framework CoreText \
-  -framework Vision -framework Accelerate \
-  Sources/Models.swift Sources/PDFProcessor.swift Sources/PDFDeskewEngine.swift Tests/run_tests.swift \
+  -framework Vision -framework Accelerate -lcompression \
+  Sources/Models.swift Sources/ZipWriter.swift Sources/PDFProcessor.swift \
+  Sources/PDFDeskewEngine.swift Sources/DocumentConverter.swift Tests/run_tests.swift \
   -o /tmp/pdf_toolbox_tests && /tmp/pdf_toolbox_tests && rm -f /tmp/pdf_toolbox_tests
 ```
 
@@ -67,18 +76,21 @@ swiftc -parse-as-library \
 ```text
 .
 ├── Sources/
-│   ├── PDFToolboxApp.swift   # 应用入口、主窗口与标准 macOS 菜单栏
-│   ├── ContentView.swift     # 主导航界面与外部拖放打开支持
-│   ├── Models.swift          # 数据模型、格式枚举、纠偏配置与页码范围解析器
-│   ├── PDFProcessor.swift    # 核心 PDF 拆分 / 多格式合并 / 高清渲染引擎
-│   ├── PDFDeskewEngine.swift # 智能四方向识别 / 特殊角度纠偏 / 无损导出引擎
-│   ├── SplitView.swift       # 拆分 PDF 视图与 ViewModel
-│   ├── MergeView.swift       # 多格式合并视图与 ViewModel
-│   └── RotateView.swift      # 智能纠偏与旋转预览视图与 ViewModel
+│   ├── PDFToolboxApp.swift     # 应用入口、主窗口与标准 macOS 菜单栏
+│   ├── ContentView.swift       # 主导航界面与外部拖放打开支持
+│   ├── Models.swift            # 数据模型、格式枚举、纠偏与转换配置
+│   ├── ZipWriter.swift         # 零依赖纯 Swift 标准 ZIP 归档写入器
+│   ├── PDFProcessor.swift      # 核心 PDF 拆分 / 多格式合并 / 高清渲染引擎
+│   ├── PDFDeskewEngine.swift   # 智能四方向识别 / 特殊角度纠偏 / 无损导出引擎
+│   ├── DocumentConverter.swift # 办公格式转换引擎（DOCX/PPTX/ODT/RTF/HTML/MD/TXT/PDF）
+│   ├── SplitView.swift         # 拆分 PDF 视图与 ViewModel
+│   ├── MergeView.swift         # 多格式合并视图与 ViewModel
+│   ├── RotateView.swift        # 智能纠偏与旋转预览视图与 ViewModel
+│   └── ConvertView.swift       # 办公格式转换视图与 ViewModel
 ├── Resources/
-│   ├── Info.plist            # macOS App 元数据与支持文件类型声明
-│   └── make_icon.swift       # 原生应用图标 AppIcon.icns 生成脚本
+│   ├── Info.plist              # macOS App 元数据与支持文件类型声明
+│   └── make_icon.swift         # 原生应用图标 AppIcon.icns 生成脚本
 ├── Tests/
-│   └── run_tests.swift       # 核心拆分、多格式合并与纠偏闭环端到端测试
-└── build.sh                  # 一键编译打包脚本
+│   └── run_tests.swift         # 拆分、合并、纠偏与办公格式转换全链路端到端测试
+└── build.sh                    # 一键编译打包脚本
 ```

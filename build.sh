@@ -29,12 +29,16 @@ swiftc \
     -framework CoreText \
     -framework Vision \
     -framework Accelerate \
+    -lcompression \
     "$ROOT_DIR/Sources/Models.swift" \
+    "$ROOT_DIR/Sources/ZipWriter.swift" \
     "$ROOT_DIR/Sources/PDFProcessor.swift" \
     "$ROOT_DIR/Sources/PDFDeskewEngine.swift" \
+    "$ROOT_DIR/Sources/DocumentConverter.swift" \
     "$ROOT_DIR/Sources/SplitView.swift" \
     "$ROOT_DIR/Sources/MergeView.swift" \
     "$ROOT_DIR/Sources/RotateView.swift" \
+    "$ROOT_DIR/Sources/ConvertView.swift" \
     "$ROOT_DIR/Sources/ContentView.swift" \
     "$ROOT_DIR/Sources/PDFToolboxApp.swift" \
     -o "$MACOS_DIR/PDFToolbox"

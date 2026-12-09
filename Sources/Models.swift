@@ -227,6 +227,168 @@ struct RotateExportResult: Sendable {
     let fineAnglePageCount: Int
 }
 
+// MARK: - 办公文档格式转换模型
+
+/// 目标导出格式（覆盖 Word、PPT 与通用办公软件兼容格式）
+enum DocumentExportFormat: String, CaseIterable, Identifiable, Sendable {
+    case docx = "Word 文档"
+    case pptx = "PPT 演示文稿"
+    case odt = "ODT 开放文档"
+    case rtf = "RTF 富文本"
+    case html = "HTML 网页文档"
+    case markdown = "Markdown"
+    case plainText = "纯文本"
+    case pdf = "PDF 文档"
+
+    var id: String { rawValue }
+
+    var fileExtension: String {
+        switch self {
+        case .docx: return "docx"
+        case .pptx: return "pptx"
+        case .odt: return "odt"
+        case .rtf: return "rtf"
+        case .html: return "html"
+        case .markdown: return "md"
+        case .plainText: return "txt"
+        case .pdf: return "pdf"
+        }
+    }
+
+    var shortBadge: String {
+        ".\(fileExtension)"
+    }
+
+    var systemImage: String {
+        switch self {
+        case .docx: return "doc.text.fill"
+        case .pptx: return "play.rectangle.fill"
+        case .odt: return "doc.richtext.fill"
+        case .rtf: return "text.alignleft"
+        case .html: return "globe"
+        case .markdown: return "number"
+        case .plainText: return "doc.plaintext"
+        case .pdf: return "doc.fill"
+        }
+    }
+
+    var compatibilityHint: String {
+        switch self {
+        case .docx:
+            return "通用 OOXML 标准，兼容 Microsoft Word、WPS、Apple Pages、LibreOffice"
+        case .pptx:
+            return "通用演示文稿标准，兼容 PowerPoint、WPS 演示、Apple Keynote、LibreOffice"
+        case .odt:
+            return "ISO 开放办公文档标准，兼容 LibreOffice、WPS、Microsoft Word、Google Docs"
+        case .rtf:
+            return "全平台经典富文本格式，兼容 macOS 文本编辑、Word、WPS、Pages"
+        case .html:
+            return "单文件自包含网页，兼容任意浏览器、Word、WPS 及邮件客户端"
+        case .markdown:
+            return "通用结构化文本，适合导入 Notion、Obsidian、飞书、语雀、Typora"
+        case .plainText:
+            return "轻量 UTF-8 纯文本（带页码分隔），所有设备均可直接查看"
+        case .pdf:
+            return "跨平台固定版式标准，支持将 Word/图片/文档转换为 PDF"
+        }
+    }
+
+    var utType: UTType {
+        switch self {
+        case .docx:
+            return UTType(filenameExtension: "docx") ?? .data
+        case .pptx:
+            return UTType(filenameExtension: "pptx") ?? .data
+        case .odt:
+            return UTType(filenameExtension: "odt") ?? .data
+        case .rtf:
+            return .rtf
+        case .html:
+            return .html
+        case .markdown:
+            return UTType(filenameExtension: "md") ?? .plainText
+        case .plainText:
+            return .plainText
+        case .pdf:
+            return .pdf
+        }
+    }
+
+    /// 是否支持「可编辑内容 / 原版样式保真」两种模式切换
+    var supportsContentMode: Bool {
+        switch self {
+        case .docx, .pptx, .odt, .html:
+            return true
+        case .rtf, .markdown, .plainText, .pdf:
+            return false
+        }
+    }
+
+    /// 默认推荐的内容转换模式
+    var defaultContentMode: ConvertContentMode {
+        switch self {
+        case .pptx:
+            return .preserveLayout
+        default:
+            return .editableText
+        }
+    }
+
+    /// 是否支持对无文字扫描页启用 Vision OCR 提取文字
+    var supportsOCR: Bool {
+        switch self {
+        case .pdf:
+            return false
+        default:
+            return true
+        }
+    }
+}
+
+/// 办公格式导出内容模式
+enum ConvertContentMode: String, CaseIterable, Identifiable, Sendable {
+    case editableText = "可编辑内容（提取文字排版）"
+    case preserveLayout = "原版样式保真（高清整页嵌入）"
+
+    var id: String { rawValue }
+
+    var detail: String {
+        switch self {
+        case .editableText:
+            return "提取文本与段落供办公软件直接编辑；无文字扫描页可自动 OCR 或嵌入原图"
+        case .preserveLayout:
+            return "将每页高清渲染后嵌入文档/幻灯片，100% 保留复杂图表、表格与原排版"
+        }
+    }
+}
+
+/// PPT 幻灯片画布比例
+enum PPTSlideAspectRatio: String, CaseIterable, Identifiable, Sendable {
+    case autoFromDocument = "自适应文档页面比例"
+    case widescreen16x9 = "标准 16:9 宽屏"
+    case standard4x3 = "传统 4:3 标准"
+
+    var id: String { rawValue }
+}
+
+/// 文档转换配置
+struct ConvertOptions: Sendable {
+    var targetFormat: DocumentExportFormat = .docx
+    var contentMode: ConvertContentMode = .editableText
+    var slideAspectRatio: PPTSlideAspectRatio = .autoFromDocument
+    var imageDPI: ExportDPI = .dpi200
+    var enableOCRForScannedPages: Bool = true
+    var pageRangeText: String = ""
+}
+
+/// 文档转换结果
+struct ConvertResult: Sendable {
+    let outputURL: URL
+    let format: DocumentExportFormat
+    let processedPageCount: Int
+    let ocrPageCount: Int
+}
+
 /// 合并支持的文件大类
 enum MergeFileKind: String, Sendable, Hashable {
     case pdf

@@ -202,6 +202,88 @@ func createScannedSkewPDF(at url: URL, specs: [(quarterCW: Int, skewCW: Double, 
     pdfCtx.closePDF()
 }
 
+func runShellCheck(_ executable: String, args: [String]) -> (status: Int32, stdout: String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = args
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    do {
+        try process.run()
+        process.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let output = String(data: data, encoding: .utf8) ?? ""
+        return (process.terminationStatus, output)
+    } catch {
+        return (-1, error.localizedDescription)
+    }
+}
+
+/// 生成一份包含清晰中英文标题与多页正文的 PDF 用于测试办公格式转换
+func createOfficeConvertSamplePDF(at url: URL) throws {
+    let text = """
+    项目季度工作汇报
+
+    第一页正文：测试将 PDF 文档转换为 Word、PPT、ODT、RTF、HTML 与 Markdown 等通用办公格式。
+    支持 Microsoft Office、WPS、Apple Pages/Keynote 及 LibreOffice 直接打开编辑。
+    """
+    let titleFont = NSFont(name: "PingFang SC Semibold", size: 20) ?? NSFont.boldSystemFont(ofSize: 20)
+    let bodyFont = NSFont(name: "PingFang SC", size: 12) ?? NSFont.systemFont(ofSize: 12)
+
+    var mediaBox = CGRect(x: 0, y: 0, width: 595, height: 842)
+    let ctx = CGContext(url as CFURL, mediaBox: &mediaBox, nil)!
+
+    for pageNum in 1...2 {
+        ctx.beginPDFPage(nil)
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(mediaBox)
+
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        let heading = (pageNum == 1 ? "项目季度工作汇报" : "第二页数据分析总结") as NSString
+        heading.draw(at: NSPoint(x: 56, y: 740), withAttributes: [.font: titleFont, .foregroundColor: NSColor.black])
+
+        let body = (pageNum == 1 ? text : "第二页内容：Hello Office & WPS Compatibility Test 2026.") as NSString
+        body.draw(
+            in: NSRect(x: 56, y: 480, width: 480, height: 220),
+            withAttributes: [.font: bodyFont, .foregroundColor: NSColor.black]
+        )
+        NSGraphicsContext.restoreGraphicsState()
+        ctx.endPDFPage()
+    }
+    ctx.closePDF()
+}
+
+func assertZipValidAndXMLWellFormed(at url: URL, expectedFiles: [String], label: String) {
+    let testRes = runShellCheck("/usr/bin/unzip", args: ["-t", url.path])
+    assertCheck(testRes.status == 0, "\(label)：ZIP 压缩包完整性通过 unzip -t 校验")
+
+    let listRes = runShellCheck("/usr/bin/unzip", args: ["-Z1", url.path])
+    let listed = Set(listRes.stdout.components(separatedBy: .newlines).filter { !$0.isEmpty })
+    for expected in expectedFiles {
+        assertCheck(listed.contains(expected), "\(label)：包含标准部件 \(expected)")
+    }
+
+    // 解压所有 XML 并用 XMLDocument 验证语法严格合规
+    let unpackDir = FileManager.default.temporaryDirectory.appendingPathComponent("xmlcheck_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: unpackDir) }
+    _ = runShellCheck("/usr/bin/unzip", args: ["-q", url.path, "-d", unpackDir.path])
+
+    let enumerator = FileManager.default.enumerator(at: unpackDir, includingPropertiesForKeys: nil)
+    var xmlCount = 0
+    while let fileURL = enumerator?.nextObject() as? URL {
+        let ext = fileURL.pathExtension.lowercased()
+        if ext == "xml" || ext == "rels" {
+            let xmlDoc = try? XMLDocument(contentsOf: fileURL, options: [])
+            assertCheck(xmlDoc != nil, "\(label)：XML 语法合法 \(fileURL.lastPathComponent)")
+            xmlCount += 1
+        }
+    }
+    assertCheck(xmlCount > 0, "\(label)：已验证 \(xmlCount) 份 XML 文件")
+}
+
 func inspectImage(_ url: URL) -> (width: Int, height: Int, uti: String)? {
     guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
@@ -417,7 +499,120 @@ struct PDFToolboxTests {
                 "闭环验证：纠偏导出后的 3 页再次检测全部回归水平（残余角 \(postDeskewCheck.map(\.fineAngle))）"
             )
 
-            print("\n🎉 所有拆分、多格式合并与智能方向纠偏测试全部通过！")
+            // 8. 办公文档多格式转换测试（Word / PPT / ODT / RTF / HTML / Markdown / TXT / 跨格式互转）
+            let officeSrcPDF = tempRoot.appendingPathComponent("office_source.pdf")
+            try createOfficeConvertSamplePDF(at: officeSrcPDF)
+
+            // 8.1 PDF -> Word (.docx) 可编辑模式 + textutil 反向验证
+            let docxEditableOut = tempRoot.appendingPathComponent("report_editable.docx")
+            var convOpts = ConvertOptions()
+            convOpts.targetFormat = .docx
+            convOpts.contentMode = .editableText
+            let docxRes = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: docxEditableOut, options: convOpts) { _, _ in }
+            assertCheck(docxRes.processedPageCount == 2, "PDF 转 Word 可编辑模式处理 2 页")
+            assertZipValidAndXMLWellFormed(
+                at: docxEditableOut,
+                expectedFiles: ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/_rels/document.xml.rels"],
+                label: "Word(.docx 可编辑)"
+            )
+            let docxTextutil = runShellCheck("/usr/bin/textutil", args: ["-convert", "txt", "-stdout", docxEditableOut.path])
+            let docxExtracted = docxTextutil.stdout.precomposedStringWithCompatibilityMapping
+            assertCheck(docxTextutil.status == 0 && docxExtracted.contains("项目季度工作汇报") && docxExtracted.contains("Hello Office"), "macOS 原生 textutil 完整解析生成的 Word (.docx) 中英文内容")
+
+            // 8.2 PDF -> Word (.docx) 原版样式保真模式
+            let docxLayoutOut = tempRoot.appendingPathComponent("report_layout.docx")
+            convOpts.contentMode = .preserveLayout
+            convOpts.imageDPI = .dpi150
+            _ = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: docxLayoutOut, options: convOpts) { _, _ in }
+            assertZipValidAndXMLWellFormed(
+                at: docxLayoutOut,
+                expectedFiles: ["word/document.xml", "word/media/page1.jpg", "word/media/page2.jpg"],
+                label: "Word(.docx 保真)"
+            )
+
+            // 8.3 PDF -> PPT (.pptx) 原版演示保真模式 (16:9)
+            let pptxLayoutOut = tempRoot.appendingPathComponent("slides_layout.pptx")
+            convOpts.targetFormat = .pptx
+            convOpts.contentMode = .preserveLayout
+            convOpts.slideAspectRatio = .widescreen16x9
+            convOpts.imageDPI = .dpi150
+            let pptRes = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: pptxLayoutOut, options: convOpts) { _, _ in }
+            assertCheck(pptRes.processedPageCount == 2, "PDF 转 PPT 保真模式生成 2 页幻灯片")
+            assertZipValidAndXMLWellFormed(
+                at: pptxLayoutOut,
+                expectedFiles: [
+                    "[Content_Types].xml", "ppt/presentation.xml",
+                    "ppt/slideMasters/slideMaster1.xml", "ppt/slideLayouts/slideLayout1.xml",
+                    "ppt/theme/theme1.xml", "ppt/slides/slide1.xml", "ppt/slides/slide2.xml",
+                    "ppt/media/slide1.jpg", "ppt/media/slide2.jpg"
+                ],
+                label: "PPT(.pptx 保真)"
+            )
+
+            // 8.4 PDF -> PPT (.pptx) 可编辑文本框模式
+            let pptxEditableOut = tempRoot.appendingPathComponent("slides_editable.pptx")
+            convOpts.contentMode = .editableText
+            convOpts.slideAspectRatio = .autoFromDocument
+            _ = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: pptxEditableOut, options: convOpts) { _, _ in }
+            assertZipValidAndXMLWellFormed(
+                at: pptxEditableOut,
+                expectedFiles: ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml"],
+                label: "PPT(.pptx 可编辑)"
+            )
+            let slide1Read = runShellCheck("/usr/bin/unzip", args: ["-p", pptxEditableOut.path, "ppt/slides/slide1.xml"]).stdout.precomposedStringWithCompatibilityMapping
+            assertCheck(slide1Read.contains("项目季度工作汇报") && slide1Read.contains("txBox=\"1\""), "PPT 可编辑模式包含文本框与中文标题")
+
+            // 8.5 PDF -> ODT (.odt) 开放办公文档 + textutil 反向验证
+            let odtOut = tempRoot.appendingPathComponent("report.odt")
+            convOpts.targetFormat = .odt
+            convOpts.contentMode = .editableText
+            _ = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: odtOut, options: convOpts) { _, _ in }
+            assertZipValidAndXMLWellFormed(
+                at: odtOut,
+                expectedFiles: ["mimetype", "META-INF/manifest.xml", "content.xml", "styles.xml"],
+                label: "ODT(.odt)"
+            )
+            let odtTextutil = runShellCheck("/usr/bin/textutil", args: ["-convert", "txt", "-stdout", odtOut.path])
+            assertCheck(odtTextutil.status == 0 && odtTextutil.stdout.precomposedStringWithCompatibilityMapping.contains("项目季度工作汇报"), "macOS 原生 textutil 完整解析生成的 ODT (.odt) 文档")
+
+            // 8.6 PDF -> RTF / HTML / Markdown / TXT
+            let rtfOut = tempRoot.appendingPathComponent("report.rtf")
+            convOpts.targetFormat = .rtf
+            _ = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: rtfOut, options: convOpts) { _, _ in }
+            let rtfTextutil = runShellCheck("/usr/bin/textutil", args: ["-convert", "txt", "-stdout", rtfOut.path])
+            assertCheck(rtfTextutil.status == 0 && rtfTextutil.stdout.precomposedStringWithCompatibilityMapping.contains("项目季度工作汇报"), "RTF 富文本导出并校验通过")
+
+            let htmlOut = tempRoot.appendingPathComponent("report.html")
+            convOpts.targetFormat = .html
+            convOpts.contentMode = .preserveLayout
+            _ = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: htmlOut, options: convOpts) { _, _ in }
+            let htmlStr = try String(contentsOf: htmlOut, encoding: .utf8)
+            assertCheck(htmlStr.contains("data:image/jpeg;base64,"), "HTML 保真模式生成自包含 Base64 图片页面")
+
+            let mdOut = tempRoot.appendingPathComponent("report.md")
+            convOpts.targetFormat = .markdown
+            _ = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: mdOut, options: convOpts) { _, _ in }
+            let mdStr = (try String(contentsOf: mdOut, encoding: .utf8)).precomposedStringWithCompatibilityMapping
+            assertCheck(mdStr.contains("项目季度工作汇报") && mdStr.contains("## 第 2 页"), "Markdown 导出包含多页结构与完整中文")
+
+            let txtOut = tempRoot.appendingPathComponent("report.txt")
+            convOpts.targetFormat = .plainText
+            convOpts.pageRangeText = "2"
+            let txtRes = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: txtOut, options: convOpts) { _, _ in }
+            let txtStr = try String(contentsOf: txtOut, encoding: .utf8)
+            assertCheck(txtRes.processedPageCount == 1 && txtStr.contains("Hello Office"), "指定页码范围转换纯文本准确生效")
+
+            // 8.7 跨格式互转：Word (.docx) -> PPT (.pptx)
+            let docxToPptxOut = tempRoot.appendingPathComponent("from_word.pptx")
+            convOpts = ConvertOptions()
+            convOpts.targetFormat = .pptx
+            convOpts.contentMode = .preserveLayout
+            convOpts.imageDPI = .dpi150
+            let crossRes = try DocumentConverter.convert(sourceURL: docxEditableOut, outputURL: docxToPptxOut, options: convOpts) { _, _ in }
+            assertCheck(crossRes.processedPageCount >= 1, "跨格式互转 Word (.docx) -> PPT (.pptx) 成功")
+            assertZipValidAndXMLWellFormed(at: docxToPptxOut, expectedFiles: ["ppt/presentation.xml", "ppt/slides/slide1.xml"], label: "Word转PPT")
+
+            print("\n🎉 所有拆分、多格式合并、智能方向纠偏与办公格式转换测试全部通过！")
         } catch {
             fputs("❌ 测试异常：\(error)\n", stderr)
             exit(1)

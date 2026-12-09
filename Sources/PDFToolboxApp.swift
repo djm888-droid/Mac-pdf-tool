@@ -19,8 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "PDF 工坊 — 拆分 · 合并 · 智能纠偏"
-        window.minSize = NSSize(width: 860, height: 580)
+        window.title = "PDF 工坊 — 拆分 · 合并 · 纠偏 · 格式转换"
+        window.minSize = NSSize(width: 880, height: 590)
         window.contentView = hostingView
         window.center()
         window.makeKeyAndOrderFront(nil)
