@@ -82,6 +82,7 @@ swiftc -parse-as-library \
 │   ├── ZipWriter.swift         # 零依赖纯 Swift 标准 ZIP 归档写入器
 │   ├── PDFProcessor.swift      # 核心 PDF 拆分 / 多格式合并 / 高清渲染引擎
 │   ├── PDFDeskewEngine.swift   # 智能四方向识别 / 特殊角度纠偏 / 无损导出引擎
+│   ├── PDFLayoutAnalyzer.swift # 2D 几何版面分析与矢量Logo/图形/富文本/页脚重建引擎
 │   ├── DocumentConverter.swift # 办公格式转换引擎（DOCX/PPTX/ODT/RTF/HTML/MD/TXT/PDF）
 │   ├── SplitView.swift         # 拆分 PDF 视图与 ViewModel
 │   ├── MergeView.swift         # 多格式合并视图与 ViewModel

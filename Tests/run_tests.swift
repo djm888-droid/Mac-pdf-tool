@@ -220,6 +220,111 @@ func runShellCheck(_ executable: String, args: [String]) -> (status: Int32, stdo
     }
 }
 
+/// 模拟生成带矢量Logo、并排标题、局部下划线/加粗/上标/超链接、多级悬挂列表、Tab对齐与页脚横线的商务 PDF
+func createComplexBusinessTestPDF(at url: URL) throws {
+    var mediaBox = CGRect(x: 0, y: 0, width: 595, height: 842)
+    let ctx = CGContext(url as CFURL, mediaBox: &mediaBox, nil)!
+
+    let green = CGColor(red: 0.56, green: 0.72, blue: 0.14, alpha: 1)
+    let darkGray = NSColor(calibratedWhite: 0.45, alpha: 1)
+    let linkBlue = NSColor(calibratedRed: 0.02, green: 0.39, blue: 0.76, alpha: 1)
+
+    func drawVectorLogo(in ctx: CGContext) {
+        ctx.setFillColor(green)
+        ctx.fill(CGRect(x: 422, y: 706, width: 112, height: 64))
+        // 右侧零散小方块（测试膨胀聚类能否把矢量方块合并为一个整体 Logo）
+        ctx.fill(CGRect(x: 537, y: 742, width: 14, height: 6))
+        ctx.fill(CGRect(x: 539, y: 726, width: 18, height: 5))
+        ctx.fill(CGRect(x: 536, y: 712, width: 10, height: 6))
+
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        ("markt-" as NSString).draw(at: NSPoint(x: 426, y: 720), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 15), .foregroundColor: NSColor.white])
+        ("consult" as NSString).draw(at: NSPoint(x: 426, y: 706), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 15), .foregroundColor: NSColor.black])
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    // 第 1 页
+    ctx.beginPDFPage(nil)
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    ctx.fill(mediaBox)
+    drawVectorLogo(in: ctx)
+
+    let ns1 = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = ns1
+
+    ("COST REQUEST" as NSString).draw(at: NSPoint(x: 88, y: 695), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 22), .foregroundColor: NSColor.black])
+    ("7462.26 CLT Air Conditioner" as NSString).draw(at: NSPoint(x: 88, y: 665), withAttributes: [.font: NSFont.systemFont(ofSize: 18), .foregroundColor: NSColor.black])
+    ("Institut für Strukturforschung" as NSString).draw(at: NSPoint(x: 422, y: 678), withAttributes: [.font: NSFont.systemFont(ofSize: 9.5), .foregroundColor: NSColor.black])
+    ("und Marketingberatung GmbH" as NSString).draw(at: NSPoint(x: 422, y: 666), withAttributes: [.font: NSFont.systemFont(ofSize: 9.5), .foregroundColor: NSColor.black])
+
+    ("BACKGROUND:" as NSString).draw(at: NSPoint(x: 88, y: 620), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 11), .foregroundColor: NSColor.black])
+    let line1 = "One of our clients is planning to conduct a CLT for portable air conditioners. The product is a" as NSString
+    line1.draw(at: NSPoint(x: 88, y: 600), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black])
+    let line2Attr = NSMutableAttributedString(string: "relatively large appliance, comparable to: ", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black])
+    line2Attr.append(NSAttributedString(string: "PortaSplit AC | Midea", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: linkBlue, .underlineStyle: NSUnderlineStyle.single.rawValue]))
+    line2Attr.draw(at: NSPoint(x: 88, y: 585))
+
+    // 局部加粗 + 局部下划线 + 上标
+    let sampleAttr = NSMutableAttributedString(string: "Sample size: ", attributes: [.font: NSFont.boldSystemFont(ofSize: 11), .foregroundColor: NSColor.black])
+    sampleAttr.append(NSAttributedString(string: "n=30, deadline December 8", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black]))
+    sampleAttr.append(NSAttributedString(string: "th", attributes: [.font: NSFont.systemFont(ofSize: 7.5), .foregroundColor: NSColor.black, .baselineOffset: 4.0]))
+    sampleAttr.draw(at: NSPoint(x: 88, y: 545))
+
+    let ulAttr = NSMutableAttributedString(string: "• Intent to purchase within 12–24 months are ", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black])
+    ulAttr.append(NSAttributedString(string: "not", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black, .underlineStyle: NSUnderlineStyle.single.rawValue]))
+    ulAttr.draw(at: NSPoint(x: 88, y: 515))
+    ("required. Conventional AC experience may be useful." as NSString).draw(at: NSPoint(x: 106, y: 500), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black])
+
+    // 二级缩进列表
+    ("− Size: approximately 20 sqm" as NSString).draw(at: NSPoint(x: 106, y: 472), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black])
+
+    // 首页底部灰色联系信息页脚
+    ("mc markt-consult | Lindley Carrée | D-20097 Hamburg" as NSString).draw(at: NSPoint(x: 88, y: 74), withAttributes: [.font: NSFont.systemFont(ofSize: 8.5), .foregroundColor: darkGray])
+    ("Email: info@markt-consult.com | www.markt-consult.com" as NSString).draw(at: NSPoint(x: 88, y: 62), withAttributes: [.font: NSFont.systemFont(ofSize: 8.5), .foregroundColor: darkGray])
+
+    NSGraphicsContext.restoreGraphicsState()
+    ctx.endPDFPage()
+
+    // 第 2 页（含 Tab 对齐与页脚横线 + 2 of 2）
+    ctx.beginPDFPage(nil)
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    ctx.fill(mediaBox)
+    drawVectorLogo(in: ctx)
+
+    let ns2 = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = ns2
+
+    ("TIMING:" as NSString).draw(at: NSPoint(x: 88, y: 650), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 11), .foregroundColor: NSColor.black])
+    ("• Fieldwork:" as NSString).draw(at: NSPoint(x: 88, y: 625), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black])
+    ("March/April 2027" as NSString).draw(at: NSPoint(x: 348, y: 625), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.black])
+
+    // 页脚横线 + 左右对齐页脚
+    ctx.setStrokeColor(CGColor(red: 0.55, green: 0.55, blue: 0.55, alpha: 1))
+    ctx.setLineWidth(0.8)
+    ctx.move(to: CGPoint(x: 88, y: 78))
+    ctx.addLine(to: CGPoint(x: 540, y: 78))
+    ctx.strokePath()
+
+    ("7462 Cost request 'CLT Air Conditioner' 261207" as NSString).draw(at: NSPoint(x: 88, y: 62), withAttributes: [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: darkGray])
+    ("2 of 2" as NSString).draw(at: NSPoint(x: 512, y: 62), withAttributes: [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: darkGray])
+
+    NSGraphicsContext.restoreGraphicsState()
+    ctx.endPDFPage()
+    ctx.closePDF()
+
+    // 添加第 1 页超链接注解
+    if let doc = PDFDocument(url: url), let p1 = doc.page(at: 0) {
+        let linkAnn = PDFAnnotation(bounds: CGRect(x: 280, y: 580, width: 140, height: 18), forType: .link, withProperties: nil)
+        linkAnn.url = URL(string: "https://www.midea.com")
+        p1.addAnnotation(linkAnn)
+        doc.write(to: url)
+    }
+}
+
 /// 生成一份包含清晰中英文标题与多页正文的 PDF 用于测试办公格式转换
 func createOfficeConvertSamplePDF(at url: URL) throws {
     let text = """
@@ -526,7 +631,7 @@ struct PDFToolboxTests {
             _ = try DocumentConverter.convert(sourceURL: officeSrcPDF, outputURL: docxLayoutOut, options: convOpts) { _, _ in }
             assertZipValidAndXMLWellFormed(
                 at: docxLayoutOut,
-                expectedFiles: ["word/document.xml", "word/media/page1.jpg", "word/media/page2.jpg"],
+                expectedFiles: ["word/document.xml", "word/media/media1.jpg", "word/media/media2.jpg"],
                 label: "Word(.docx 保真)"
             )
 
@@ -611,6 +716,33 @@ struct PDFToolboxTests {
             let crossRes = try DocumentConverter.convert(sourceURL: docxEditableOut, outputURL: docxToPptxOut, options: convOpts) { _, _ in }
             assertCheck(crossRes.processedPageCount >= 1, "跨格式互转 Word (.docx) -> PPT (.pptx) 成功")
             assertZipValidAndXMLWellFormed(at: docxToPptxOut, expectedFiles: ["ppt/presentation.xml", "ppt/slides/slide1.xml"], label: "Word转PPT")
+
+            // 8.8 复杂商务版面重建测试（矢量Logo、局部下划线/加粗/上标/超链接、多级悬挂列表、Tab对齐、页脚横线与分离）
+            let complexBusinessPDF = tempRoot.appendingPathComponent("business_cost_request.pdf")
+            try createComplexBusinessTestPDF(at: complexBusinessPDF)
+            let complexDocxOut = tempRoot.appendingPathComponent("business_cost_request.docx")
+            var complexOpts = ConvertOptions()
+            complexOpts.targetFormat = .docx
+            complexOpts.contentMode = .editableText
+            let complexRes = try DocumentConverter.convert(sourceURL: complexBusinessPDF, outputURL: complexDocxOut, options: complexOpts) { _, _ in }
+            assertCheck(complexRes.processedPageCount == 2, "复杂商务 PDF 转换 2 页 Word 成功")
+            assertZipValidAndXMLWellFormed(
+                at: complexDocxOut,
+                expectedFiles: ["word/document.xml", "word/media/media1.png", "word/footer1.xml", "word/footer2.xml"],
+                label: "复杂商务版面 Word(.docx)"
+            )
+            let docXMLStr = runShellCheck("/usr/bin/unzip", args: ["-p", complexDocxOut.path, "word/document.xml"]).stdout
+            let docRelsStr = runShellCheck("/usr/bin/unzip", args: ["-p", complexDocxOut.path, "word/_rels/document.xml.rels"]).stdout
+            let footer2Str = runShellCheck("/usr/bin/unzip", args: ["-p", complexDocxOut.path, "word/footer2.xml"]).stdout
+            assertCheck(docXMLStr.contains("<wp:anchor"), "右上角矢量 Logo 已提取并采用浮动锚点定位")
+            assertCheck(docXMLStr.contains("<w:hyperlink"), "文档内蓝色链接已还原为 Word 可点击超链接")
+            assertCheck(docRelsStr.contains("https://www.midea.com"), "Word 关系表中包含真实外链 URL")
+            assertCheck(docXMLStr.contains("<w:u w:val=\"single\"/>"), "局部下划线样式（not）已保留")
+            assertCheck(docXMLStr.contains("<w:vertAlign w:val=\"superscript\"/>"), "上标样式（8th）已保留")
+            assertCheck(docXMLStr.contains("w:hanging="), "多级列表已生成悬挂缩进")
+            assertCheck(docXMLStr.contains("<w:tab/>") && docXMLStr.contains("<w:tabs>"), "行内大间距已生成自定义制表位对齐")
+            assertCheck(footer2Str.contains("<w:pBdr><w:top") && footer2Str.contains("2 of 2"), "页脚横线与右侧页码已正确归入 Word 页脚部件")
+            assertCheck(!docXMLStr.contains("7462 Cost request"), "页脚未串入正文")
 
             print("\n🎉 所有拆分、多格式合并、智能方向纠偏与办公格式转换测试全部通过！")
         } catch {

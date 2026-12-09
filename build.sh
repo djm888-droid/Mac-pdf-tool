@@ -34,6 +34,7 @@ swiftc \
     "$ROOT_DIR/Sources/ZipWriter.swift" \
     "$ROOT_DIR/Sources/PDFProcessor.swift" \
     "$ROOT_DIR/Sources/PDFDeskewEngine.swift" \
+    "$ROOT_DIR/Sources/PDFLayoutAnalyzer.swift" \
     "$ROOT_DIR/Sources/DocumentConverter.swift" \
     "$ROOT_DIR/Sources/SplitView.swift" \
     "$ROOT_DIR/Sources/MergeView.swift" \
